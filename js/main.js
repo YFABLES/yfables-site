@@ -95,7 +95,7 @@
   setTimeout(revealVisible, 200);
   setTimeout(revealVisible, 1000);
 
-  /* Render realms + cards */
+  /* Render realms + coverflow */
   const mount = document.getElementById("realms-mount");
   if (mount) {
     mount.innerHTML = realms.map((r) => {
@@ -113,7 +113,17 @@
             </div>
           </div>
           ${stills ? `<div class="stills">${stills}</div>` : ""}
-          <div class="grid" data-realm-grid="${r.id}"></div>
+          <div class="coverflow" data-coverflow="${r.id}">
+            <div class="coverflow-frame">
+              <button class="coverflow-nav coverflow-prev" type="button" aria-label="Previous video">‹</button>
+              <div class="coverflow-stage" tabindex="0" role="region" aria-roledescription="carousel" aria-label="${escapeHtml(r.name)} work">
+                <div class="coverflow-track" data-realm-grid="${r.id}"></div>
+              </div>
+              <button class="coverflow-nav coverflow-next" type="button" aria-label="Next video">›</button>
+            </div>
+            <div class="coverflow-meter" aria-hidden="true"><span class="coverflow-meter-fill"></span></div>
+            <div class="coverflow-dots" role="tablist" aria-label="Choose a video"></div>
+          </div>
         </article>`;
     }).join("");
     document.querySelectorAll("#realms-mount .reveal").forEach(watchReveal);
@@ -126,7 +136,7 @@
     const fmt = w.format === "film" ? "16:9 Film" : "Reel · 9:16";
     const badge = w.format === "film" ? "Film" : "Reel";
     return `
-      <figure class="card" data-id="${w.id}" data-realm="${w.realm}" data-format="${w.format}" data-aspect="${w.aspect}" tabindex="0" role="button" aria-label="Play ${escapeHtml(w.title)}">
+      <figure class="card" data-id="${w.id}" data-realm="${w.realm}" data-format="${w.format}" data-aspect="${w.aspect}" tabindex="-1" role="button" aria-label="Play ${escapeHtml(w.title)}">
         <div class="card-frame">
           <img src="${w.poster}" alt="${escapeHtml(w.title)}" loading="lazy">
           <video muted loop playsinline preload="none" poster="${w.poster}"></video>
@@ -139,12 +149,311 @@
   for (const r of realms) {
     const grid = document.querySelector(`[data-realm-grid="${r.id}"]`);
     if (!grid) continue;
-    const items = byRealm[r.id] || [];
-    const hasFilm = items.some((w) => w.aspect === "16:9");
-    const hasReel = items.some((w) => w.aspect === "9:16");
-    if (hasFilm && !hasReel) grid.setAttribute("data-mix", "wide");
-    grid.innerHTML = items.map(cardHTML).join("");
+    grid.innerHTML = (byRealm[r.id] || []).map(cardHTML).join("");
   }
+
+  const liteMQ = window.matchMedia("(max-width: 699px), ((hover: none) and (pointer: coarse))");
+
+  function ensureSrc(card) {
+    const work = works.find((w) => w.id === card.getAttribute("data-id"));
+    const video = card.querySelector("video");
+    if (!work || !video) return video;
+    if (!video.getAttribute("src")) {
+      video.src = work.src;
+      video.preload = "metadata";
+    }
+    return video;
+  }
+  function playPreview(card) {
+    if (reduce) return;
+    const video = ensureSrc(card);
+    if (!video) return;
+    video.play().then(() => card.classList.add("is-playing")).catch(() => {});
+  }
+  function stopPreview(card) {
+    const video = card.querySelector("video");
+    if (!video) return;
+    video.pause();
+    card.classList.remove("is-playing");
+  }
+
+  function initCoverflow(root) {
+    const stage = root.querySelector(".coverflow-stage");
+    const track = root.querySelector(".coverflow-track");
+    const prevBtn = root.querySelector(".coverflow-prev");
+    const nextBtn = root.querySelector(".coverflow-next");
+    const dotsWrap = root.querySelector(".coverflow-dots");
+    const meterFill = root.querySelector(".coverflow-meter-fill");
+    if (!stage || !track) return;
+
+    let items = [];
+    let pos = 0;
+    let target = 0;
+    let vel = 0;
+    let pressing = false;
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+    let startPos = 0;
+    let lastX = 0;
+    let lastT = 0;
+    let pointerId = null;
+    let raf = 0;
+    let snapTimer = 0;
+    let lastIndex = -1;
+
+    function visible() {
+      return [...track.querySelectorAll(".card")].filter((c) => !c.classList.contains("is-hidden"));
+    }
+    function isLite() {
+      return liteMQ.matches;
+    }
+    function spacing() {
+      const c = items[Math.round(Math.max(0, Math.min(items.length - 1, pos)))] || items[0];
+      const w = (c && c.offsetWidth) || 260;
+      return isLite() ? w * 0.5 : w * 0.58;
+    }
+    function metrics() {
+      const liteMode = isLite();
+      return {
+        spacing: spacing(),
+        rot: reduce ? 0 : (liteMode ? 16 : 46),
+        zStep: reduce ? 8 : (liteMode ? 36 : 150),
+        scaleStep: liteMode ? 0.07 : 0.11,
+        maxVisible: liteMode ? 2.35 : 3.15
+      };
+    }
+
+    function renderDots() {
+      if (!dotsWrap) return;
+      dotsWrap.innerHTML = items.map((card, i) => {
+        const title = card.querySelector("figcaption")?.childNodes[0]?.textContent?.trim() || ("Video " + (i + 1));
+        return `<button type="button" role="tab" aria-label="${escapeHtml(title)}" aria-selected="false" data-go="${i}"></button>`;
+      }).join("");
+      dotsWrap.querySelectorAll("button").forEach((btn) => {
+        btn.addEventListener("click", () => goTo(Number(btn.getAttribute("data-go"))));
+      });
+    }
+
+    function layout() {
+      const n = items.length;
+      const m = metrics();
+      const max = Math.max(0, n - 1);
+      items.forEach((card, i) => {
+        const off = i - pos;
+        const abs = Math.abs(off);
+        const x = off * m.spacing;
+        const z = -abs * m.zStep;
+        const ry = Math.max(-66, Math.min(66, -off * m.rot));
+        const s = Math.max(0.58, 1 - abs * m.scaleStep);
+        const hidden = abs > m.maxVisible;
+        const opacity = hidden ? 0 : Math.max(0.28, 1 - abs * 0.2);
+        const bright = abs < 0.45 ? 1 : Math.max(0.42, 1 - abs * 0.2);
+        card.style.transform = `translate(-50%, -50%) translateX(${x}px) translateZ(${z}px) rotateY(${ry}deg) scale(${s})`;
+        card.style.opacity = String(opacity);
+        card.style.zIndex = String(Math.round(120 - abs * 12));
+        card.style.filter = hidden ? "none" : `brightness(${bright}) saturate(${abs < 0.45 ? 1 : 0.72})`;
+        card.style.pointerEvents = hidden ? "none" : "auto";
+        const isCenter = abs < 0.5;
+        card.classList.toggle("is-center", isCenter);
+        card.classList.toggle("is-side", !isCenter);
+        card.setAttribute("aria-hidden", isCenter ? "false" : "true");
+        card.tabIndex = -1;
+      });
+      track.querySelectorAll(".card.is-hidden").forEach((card) => {
+        card.style.opacity = "0";
+        card.style.pointerEvents = "none";
+        card.classList.remove("is-center");
+      });
+      const idx = n ? Math.max(0, Math.min(max, Math.round(pos))) : 0;
+      if (dotsWrap) {
+        dotsWrap.querySelectorAll("button").forEach((b, i) => {
+          const on = i === idx;
+          b.classList.toggle("is-on", on);
+          b.setAttribute("aria-selected", on ? "true" : "false");
+        });
+      }
+      if (meterFill) {
+        meterFill.style.width = (n <= 1 ? 100 : ((Math.min(max, Math.max(0, pos)) + 1) / n) * 100) + "%";
+      }
+      if (prevBtn) prevBtn.disabled = n <= 1 || (pos <= 0.04 && !pressing);
+      if (nextBtn) nextBtn.disabled = n <= 1 || (pos >= max - 0.04 && !pressing);
+      if (stage) {
+        stage.setAttribute("aria-valuemin", "1");
+        stage.setAttribute("aria-valuemax", String(Math.max(1, n)));
+        stage.setAttribute("aria-valuenow", String(idx + 1));
+      }
+      syncPlayback(idx);
+    }
+
+    function syncPlayback(idx) {
+      const settled = Math.abs(pos - idx) < 0.12;
+      const allow = fine && !reduce && !isLite() && settled && items.length;
+      const center = items[idx];
+      items.forEach((card) => {
+        if (allow && card === center) {
+          if (lastIndex !== idx || !card.classList.contains("is-playing")) playPreview(card);
+        } else {
+          stopPreview(card);
+        }
+      });
+      if (settled) lastIndex = idx;
+    }
+
+    function tick() {
+      raf = 0;
+      if (pressing && dragging) {
+        layout();
+        return;
+      }
+      const d = target - pos;
+      if (Math.abs(d) < 0.0015) {
+        pos = target;
+        layout();
+        return;
+      }
+      pos += d * (reduce ? 1 : 0.18);
+      layout();
+      raf = requestAnimationFrame(tick);
+    }
+    function kick() {
+      if (!raf) raf = requestAnimationFrame(tick);
+    }
+    function clampTarget(t) {
+      const max = Math.max(0, items.length - 1);
+      return Math.max(0, Math.min(max, t));
+    }
+    function goTo(i, instant) {
+      target = clampTarget(Math.round(i));
+      if (instant) {
+        pos = target;
+        layout();
+        return;
+      }
+      kick();
+    }
+    function snap() {
+      goTo(Math.round(clampTarget(target)));
+    }
+
+    function onDown(e) {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (e.target.closest(".coverflow-nav")) return;
+      pressing = true;
+      dragging = false;
+      startX = e.clientX;
+      startY = e.clientY;
+      startPos = pos;
+      lastX = e.clientX;
+      lastT = performance.now();
+      vel = 0;
+      pointerId = e.pointerId;
+    }
+    function onMove(e) {
+      if (!pressing || e.pointerId !== pointerId) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (!dragging) {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        if (Math.abs(dy) > Math.abs(dx)) {
+          pressing = false;
+          return;
+        }
+        dragging = true;
+        try { stage.setPointerCapture(pointerId); } catch (_) {}
+        stage.classList.add("is-dragging");
+      }
+      e.preventDefault();
+      const sp = spacing() || 160;
+      let next = startPos - dx / sp;
+      const max = Math.max(0, items.length - 1);
+      if (next < 0) next *= 0.32;
+      if (next > max) next = max + (next - max) * 0.32;
+      pos = next;
+      target = next;
+      const now = performance.now();
+      const dt = Math.max(7, now - lastT);
+      vel = (e.clientX - lastX) / dt;
+      lastX = e.clientX;
+      lastT = now;
+      layout();
+    }
+    function onUp(e) {
+      if (!pressing || (e.pointerId !== undefined && e.pointerId !== pointerId)) return;
+      const wasDrag = dragging;
+      pressing = false;
+      stage.classList.remove("is-dragging");
+      if (wasDrag) {
+        const sp = spacing() || 160;
+        target = clampTarget(pos - vel * 240 / (sp / 160));
+        snap();
+        dragging = false;
+        return;
+      }
+      dragging = false;
+      const card = e.target.closest(".card");
+      if (card && items.includes(card)) {
+        const i = items.indexOf(card);
+        if (i === Math.round(clampTarget(pos))) {
+          const id = card.getAttribute("data-id");
+          if (id) openLightbox(id);
+        } else {
+          goTo(i);
+        }
+      }
+    }
+
+    stage.addEventListener("pointerdown", onDown);
+    stage.addEventListener("pointermove", onMove);
+    stage.addEventListener("pointerup", onUp);
+    stage.addEventListener("pointercancel", onUp);
+
+    stage.addEventListener("wheel", (e) => {
+      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) + 1) return;
+      e.preventDefault();
+      const sp = spacing() || 160;
+      target = clampTarget(target + e.deltaX / sp);
+      pos = target;
+      layout();
+      clearTimeout(snapTimer);
+      snapTimer = setTimeout(snap, 90);
+    }, { passive: false });
+
+    stage.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") { e.preventDefault(); goTo(Math.round(pos) - 1); }
+      if (e.key === "ArrowRight") { e.preventDefault(); goTo(Math.round(pos) + 1); }
+      if (e.key === "Enter" || e.key === " ") {
+        const c = items[Math.round(clampTarget(pos))];
+        if (c) { e.preventDefault(); openLightbox(c.getAttribute("data-id")); }
+      }
+    });
+
+    prevBtn && prevBtn.addEventListener("click", () => goTo(Math.round(pos) - 1));
+    nextBtn && nextBtn.addEventListener("click", () => goTo(Math.round(pos) + 1));
+
+    const ro = new ResizeObserver(() => layout());
+    ro.observe(stage);
+
+    root.refresh = function refresh(keep) {
+      const currentId = items[Math.round(clampTarget(pos))]?.getAttribute("data-id");
+      items = visible();
+      renderDots();
+      let next = 0;
+      if (keep && currentId) {
+        const i = items.findIndex((c) => c.getAttribute("data-id") === currentId);
+        if (i >= 0) next = i;
+      }
+      pos = next;
+      target = next;
+      lastIndex = -1;
+      layout();
+    };
+    root.refresh(false);
+  }
+
+  const flows = [...document.querySelectorAll("[data-coverflow]")];
+  flows.forEach(initCoverflow);
+  if (liteMQ.addEventListener) liteMQ.addEventListener("change", () => flows.forEach((f) => f.refresh?.(true)));
 
   /* Filters */
   let realmFilter = "all";
@@ -158,6 +467,11 @@
     document.querySelectorAll(".card").forEach((card) => {
       const ok = formatFilter === "all" || card.getAttribute("data-format") === formatFilter;
       card.classList.toggle("is-hidden", !ok);
+    });
+    flows.forEach((f) => {
+      const block = f.closest(".realm-block");
+      if (block && block.style.display === "none") return;
+      f.refresh?.(true);
     });
   }
   document.querySelectorAll("[data-filter-realm]").forEach((btn) => {
@@ -174,37 +488,6 @@
       applyFilters();
     });
   });
-
-  /* Hover-to-play */
-  function bindCard(card) {
-    const work = works.find((w) => w.id === card.getAttribute("data-id"));
-    if (!work) return;
-    const video = card.querySelector("video");
-    function ensureSrc() {
-      if (video && !video.getAttribute("src")) {
-        video.src = work.src;
-        video.preload = "metadata";
-      }
-    }
-    function playPreview() {
-      if (reduce) return;
-      ensureSrc();
-      video.play().then(() => card.classList.add("is-playing")).catch(() => {});
-    }
-    function stopPreview() {
-      video.pause();
-      card.classList.remove("is-playing");
-    }
-    if (fine) {
-      card.addEventListener("mouseenter", playPreview);
-      card.addEventListener("mouseleave", stopPreview);
-    }
-    card.addEventListener("click", () => openLightbox(work.id));
-    card.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openLightbox(work.id); }
-    });
-  }
-  document.querySelectorAll(".card").forEach(bindCard);
 
   /* Lightbox */
   const lb = document.getElementById("lightbox");
