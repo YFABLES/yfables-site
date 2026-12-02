@@ -727,3 +727,122 @@ p { margin: 0; }
   #embers { display: none; }
   .coverflow .card { transition: none; }
 }
+
+/* ===== Chapters (Cinzel numerals + gold rules) ===== */
+.chapter {
+  display: flex; align-items: center; gap: 0.9rem;
+  margin-bottom: 1.2rem;
+}
+.chapter-num {
+  font-family: var(--serif); font-weight: 600;
+  font-size: clamp(2.8rem, 8vw, 4.6rem); line-height: 0.9;
+  letter-spacing: 0.04em;
+  background: linear-gradient(180deg, var(--gold-bright) 10%, var(--gold) 55%, var(--gold-dim) 100%);
+  -webkit-background-clip: text; background-clip: text;
+  color: transparent; -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 18px rgba(201, 162, 74, 0.28));
+}
+.chapter-label {
+  font-size: 0.66rem; letter-spacing: 0.4em; text-transform: uppercase;
+  color: var(--parchment-dim); white-space: nowrap;
+}
+.chapter-line {
+  flex: 1; height: 1px; position: relative; min-width: 2rem;
+  background: linear-gradient(90deg, var(--gold), rgba(201, 162, 74, 0));
+}
+.chapter-line::before {
+  content: ""; position: absolute; left: 0; top: 50%; width: 5px; height: 5px;
+  border: 1px solid var(--gold); background: var(--ink);
+  transform: translateY(-50%) rotate(45deg);
+}
+.chapter-line--l { display: none; }
+.chapter--center { justify-content: center; }
+.chapter--center .chapter-line { max-width: 9rem; }
+.chapter--center .chapter-line--l {
+  display: block;
+  background: linear-gradient(270deg, var(--gold), rgba(201, 162, 74, 0));
+}
+.chapter--center .chapter-line--l::before { left: auto; right: 0; }
+.realm-banner .kicker { display: flex; align-items: center; gap: 0.8rem; }
+.realm-banner .kicker::after {
+  content: ""; flex: 0 0 4rem; height: 1px;
+  background: linear-gradient(90deg, var(--gold), rgba(201, 162, 74, 0));
+}
+.hero h1, .hero .tagline, .hero .eyebrow { text-shadow: 0 2px 28px rgba(8, 8, 11, 0.85), 0 0 2px rgba(8, 8, 11, 0.6); }
+
+/* ===== Knight art ===== */
+.has-knights { position: relative; }
+.section.has-knights { overflow-x: clip; }
+.hero.has-knights { overflow: clip; }
+.has-knights > .wrap, .realm-block > :not(.knight) { position: relative; z-index: 2; }
+.realm-block.has-knights { isolation: isolate; }
+.knight {
+  position: absolute; z-index: 1; pointer-events: none; user-select: none;
+  top: var(--top, auto); bottom: var(--bottom, auto);
+  will-change: transform;
+}
+.hero > .knight { z-index: 2; }
+.k-l { left: calc(50% - 50vw + var(--x, 0px)); }
+.k-r { right: calc(50% - 50vw + var(--x, 0px)); }
+.k-blend { mix-blend-mode: screen; }
+.knight-in {
+  position: relative;
+  -webkit-mask-image: radial-gradient(ellipse 62% 58% at 50% 46%, #000 52%, rgba(0,0,0,.55) 74%, transparent 100%);
+          mask-image: radial-gradient(ellipse 62% 58% at 50% 46%, #000 52%, rgba(0,0,0,.55) 74%, transparent 100%);
+  opacity: 0; transform: translate3d(var(--enter, -44px), 0, 0) scale(0.97);
+  transition: opacity 2s var(--ease), transform 2.4s var(--ease);
+}
+.k-r .knight-in { --enter: 44px; }
+.knight.is-in .knight-in { opacity: var(--op, 0.6); transform: none; }
+.k-big .knight-in {
+  -webkit-mask-image:
+    radial-gradient(ellipse 64% 60% at 50% 44%, #000 56%, rgba(0,0,0,.5) 78%, transparent 100%),
+    linear-gradient(180deg, #000 0, #000 70%, transparent 100%);
+  -webkit-mask-composite: source-in;
+          mask-image:
+    radial-gradient(ellipse 64% 60% at 50% 44%, #000 56%, rgba(0,0,0,.5) 78%, transparent 100%),
+    linear-gradient(180deg, #000 0, #000 70%, transparent 100%);
+          mask-composite: intersect;
+}
+.knight picture { display: block; animation: knightDrift 17s ease-in-out infinite alternate; animation-delay: var(--delay, 0s); }
+.knight img { height: var(--hm); width: auto; max-width: none; display: block; }
+.knight.is-flip img { transform: scaleX(-1); }
+@keyframes knightDrift {
+  from { transform: translate3d(0, 6px, 0) rotate(-0.25deg); }
+  to   { transform: translate3d(0, -12px, 0) rotate(0.25deg); }
+}
+/* gold-ember motes rising off the plate */
+.knight-in::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  background-image:
+    radial-gradient(circle, rgba(255, 226, 150, 0.95) 0 1.1px, rgba(232, 200, 120, 0) 2.6px),
+    radial-gradient(circle, rgba(232, 200, 120, 0.8) 0 1px, rgba(232, 200, 120, 0) 2.2px),
+    radial-gradient(circle, rgba(216, 106, 50, 0.85) 0 1.2px, rgba(216, 106, 50, 0) 2.8px),
+    radial-gradient(circle, rgba(255, 226, 150, 0.7) 0 0.9px, rgba(232, 200, 120, 0) 2px);
+  background-size: 120px 120px, 180px 180px, 90px 90px, 72px 72px;
+  background-position: 17px 40px, 91px 7px, 33px 66px, 5px 22px;
+  animation: emberRise 14s linear infinite, emberTwinkle 4.5s ease-in-out infinite alternate;
+}
+.fx-1 .knight-in::after { opacity: 0.55; }
+.fx-2 .knight-in::after { opacity: 0.9; background-size: 72px 72px, 90px 90px, 60px 60px, 45px 45px; animation-duration: 10s, 3.4s; }
+@keyframes emberRise {
+  to { background-position: 17px -320px, 91px -353px, 33px -294px, 5px -338px; }
+}
+@keyframes emberTwinkle { from { filter: brightness(0.7); } to { filter: brightness(1.4); } }
+
+@media (min-width: 700px) {
+  .knight img { height: var(--h); }
+}
+@media (max-width: 699px) {
+  .knight:not(.k-m) { display: none; }
+  .knight.is-in .knight-in { opacity: var(--mop, 0.35); }
+  .chapter-label { letter-spacing: 0.3em; }
+  .fx-2 .knight-in::after { opacity: 0.6; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .knight { transform: none !important; }
+  .knight-in { opacity: var(--op, 0.6); transform: none; transition: none; }
+  .knight picture { animation: none; }
+  .knight-in::after { animation: none; opacity: 0; }
+  @media (max-width: 699px) { .knight-in { opacity: var(--mop, 0.35); } }
+}
