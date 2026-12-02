@@ -64,7 +64,8 @@ window.YFABLES = {
 
     { id: "makala-reel", title: "Makala Show Reel", realm: "fitness", format: "reel", aspect: "9:16", src: "media/videos/makala-reel.mp4", poster: "media/posters/makala-reel.jpg" },
     { id: "loyalty-dna", title: "Loyalty DNA — Zaiden", realm: "fitness", format: "reel", aspect: "9:16", src: "media/videos/loyalty-dna.mp4", poster: "media/posters/loyalty-dna.jpg" },
-    { id: "we-will-execute", title: "We Will Execute", realm: "fitness", format: "reel", aspect: "9:16", src: "media/videos/we-will-execute.mp4", poster: "media/posters/we-will-execute.jpg" }
+    { id: "we-will-execute", title: "We Will Execute", realm: "fitness", format: "reel", aspect: "9:16", src: "media/videos/we-will-execute.mp4", poster: "media/posters/we-will-execute.jpg" },
+    { id: "ascent", title: "Ascent", realm: "fitness", format: "reel", aspect: "9:16", src: "media/videos/ascent.mp4", poster: "media/posters/ascent.jpg" }
   ],
 
   realms: [
